@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+data/*.sqlite*
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+dev.log
+dev.err
+dev.pid
