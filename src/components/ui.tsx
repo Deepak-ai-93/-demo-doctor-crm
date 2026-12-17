@@ -8,6 +8,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, Search, X, type LucideIcon } from "lucide-react";
 import { avatarTint, cn, initials } from "@/lib/utils";
 import type { FollowUp, LeadStatus, Priority, TaskStatus } from "@/lib/types";
@@ -417,7 +418,7 @@ export function Modal({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const widths = {
     sm: "max-w-sm",
@@ -426,9 +427,9 @@ export function Modal({
     xl: "max-w-3xl",
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-ink/35 p-0 backdrop-blur-[2px] animate-fade-in sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/35 p-4 backdrop-blur-[2px] animate-fade-in"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -438,7 +439,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "animate-scale-in flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-line bg-surface shadow-2xl shadow-ink/15 sm:rounded-2xl",
+          "animate-scale-in flex max-h-[calc(100vh-2rem)] w-full flex-col rounded-2xl border border-line bg-surface shadow-2xl shadow-ink/15",
           widths[size]
         )}
       >
@@ -456,7 +457,8 @@ export function Modal({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
