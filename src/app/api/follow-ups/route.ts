@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   try {
     const sp = new URL(req.url).searchParams;
     return ok(
-      listFollowUps({
+      await listFollowUps({
         status: sp.get("status") ?? undefined,
         scope: sp.get("scope") ?? undefined,
         assigned_to: num(sp.get("assigned_to")),
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await readJson(req);
-    return ok(createFollowUp(body), 201);
+    return ok(await createFollowUp(body), 201);
   } catch (e) {
     return fail(e);
   }

@@ -19,18 +19,22 @@ The doctor (primary user) can:
 4. **Task assignment** - create tasks, assign them to clinic staff/doctors, set priority and due dates, and update status.
 5. **Dashboard** - see KPIs, today's follow-ups, overdue work, and recent activity at a glance.
 
-Keep it demo-grade: no auth walls, no external services, all data local in SQLite,
-seeded with realistic Indian demo data.
+Keep it demo-grade: no auth walls, SQLite for all data (local file in dev, hosted
+Turso/libSQL in production on Vercel), seeded with realistic Indian demo data.
 
 ## Architecture (implemented - keep consistent)
 
 - **Framework:** Next.js 16 (App Router) + React 19 + TypeScript, Tailwind CSS v4
   (`@tailwindcss/postcss`, tokens in `src/app/globals.css`), `lucide-react` icons.
 - **Backend:** Next.js Route Handlers under `src/app/api/*` using
-  `better-sqlite3` (synchronous, zero-config). All data logic lives in
-  `src/lib/repo.ts`; connection/schema/seed in `src/lib/db.ts`.
-- **Database file:** `data/crm.sqlite` (git-ignored). Schema + seed auto-run on
-  first connection; `POST /api/demo/reset` wipes and reseeds.
+  `@libsql/client` (async SQLite). All data logic (async functions) lives in
+  `src/lib/repo.ts`; client/schema/seed in `src/lib/db.ts`.
+- **Database:** uses `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` when present
+  (production on Vercel via Turso free plan; vars in `.env.local`, git-ignored);
+  otherwise falls back to local `data/crm.sqlite` (git-ignored), or `/tmp` on
+  Vercel without Turso. Schema + seed auto-run on first connection;
+  `POST /api/demo/reset` wipes and reseeds with explicit ids. Live site:
+  `https://demo-doctor-crm.vercel.app`.
 - **UI:** Pages are client components under `src/app/` (`page.tsx`, `leads/`,
   `patients/`, `patients/[id]/`, `follow-ups/`, `tasks/`). Shared primitives in
   `src/components/ui.tsx`, toasts in `src/components/toast.tsx`, shell in
@@ -40,7 +44,8 @@ seeded with realistic Indian demo data.
   `next/font/google`. Clinic brand is "Sanjeevani Doctor CRM", primary user
   Dr. Anjali Deshmukh.
 - **Scripts:** `npm run dev` (Next dev server, port 3000), `npm run build`,
-  `npm run start`, `npm run typecheck`. No Docker, no ORM, no cloud DB.
+  `npm run start`, `npm run typecheck`. No Docker, no ORM. Deploy with
+  `vercel deploy --prod --yes` (project `demo-doctor-crm` is linked).
 
 ## Data Model
 

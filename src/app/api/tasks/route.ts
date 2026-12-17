@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   try {
     const sp = new URL(req.url).searchParams;
     return ok(
-      listTasks({
+      await listTasks({
         status: sp.get("status") ?? undefined,
         priority: sp.get("priority") ?? undefined,
         assigned_to: num(sp.get("assigned_to")),
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await readJson(req);
-    return ok(createTask(body), 201);
+    return ok(await createTask(body), 201);
   } catch (e) {
     return fail(e);
   }

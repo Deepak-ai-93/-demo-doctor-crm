@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    return ok(listStaff());
+    return ok(await listStaff());
   } catch (e) {
     return fail(e);
   }

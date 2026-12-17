@@ -23,7 +23,7 @@ export async function POST(req: Request) {
       csv = await req.text();
     }
     if (!csv.trim()) throw new HttpError(400, "Upload a CSV file to import leads");
-    return ok(importLeads(csv));
+    return ok(await importLeads(csv));
   } catch (e) {
     return fail(e);
   }

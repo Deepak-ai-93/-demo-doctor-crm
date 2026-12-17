@@ -7,7 +7,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   try {
     const { id } = await ctx.params;
     const body = await readJson(req);
-    return ok(updateTask(parseId(id), body));
+    return ok(await updateTask(parseId(id), body));
   } catch (e) {
     return fail(e);
   }
@@ -16,7 +16,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
-    deleteTask(parseId(id));
+    await deleteTask(parseId(id));
     return ok({ id: parseId(id) });
   } catch (e) {
     return fail(e);

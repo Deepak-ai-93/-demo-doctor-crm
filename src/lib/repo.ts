@@ -1,6 +1,7 @@
-import { getDb } from "./db";
+import { getClient, ready } from "./db";
 import { HttpError } from "./errors";
 import { parseCsv, normalizePhone } from "./csv";
+import type { InValue } from "@libsql/client";
 import {
   LEAD_SOURCES,
   LEAD_STATUSES,
@@ -23,6 +24,29 @@ import {
 } from "./types";
 
 const nowIso = () => new Date().toISOString();
+
+async function all<T>(sql: string, args: InValue[] = []): Promise<T[]> {
+  await ready();
+  const result = await getClient().execute({ sql, args });
+  return result.rows.map((row) => ({ ...row })) as unknown as T[];
+}
+
+async function first<T>(sql: string, args: InValue[] = []): Promise<T | null> {
+  const rows = await all<T>(sql, args);
+  return rows[0] ?? null;
+}
+
+async function run(
+  sql: string,
+  args: InValue[] = []
+): Promise<{ lastInsertRowid: number; rowsAffected: number }> {
+  await ready();
+  const result = await getClient().execute({ sql, args });
+  return {
+    lastInsertRowid: Number(result.lastInsertRowid ?? 0),
+    rowsAffected: result.rowsAffected,
+  };
+}
 
 function startOfToday() {
   const d = new Date();
@@ -99,17 +123,16 @@ function isValidDate(v: string): boolean {
   return v.length > 0 && !Number.isNaN(new Date(v).getTime());
 }
 
-export function logActivity(
+export async function logActivity(
   entity_type: ActivityItem["entity_type"],
   entity_id: number,
   action: string,
   meta?: Record<string, unknown>
 ) {
-  getDb()
-    .prepare(
-      "INSERT INTO activity_log (entity_type, entity_id, action, meta, created_at) VALUES (?, ?, ?, ?, ?)"
-    )
-    .run(entity_type, entity_id, action, meta ? JSON.stringify(meta) : null, nowIso());
+  await run(
+    "INSERT INTO activity_log (entity_type, entity_id, action, meta, created_at) VALUES (?, ?, ?, ?, ?)",
+    [entity_type, entity_id, action, meta ? JSON.stringify(meta) : null, nowIso()]
+  );
 }
 
 function mapActivity(row: Record<string, unknown>): ActivityItem {
@@ -136,27 +159,25 @@ function mapActivity(row: Record<string, unknown>): ActivityItem {
   };
 }
 
-export function listStaff(): Staff[] {
-  return getDb()
-    .prepare(
-      `SELECT * FROM staff
-       ORDER BY CASE role WHEN 'Doctor' THEN 0 WHEN 'Front Desk' THEN 1 WHEN 'Nurse' THEN 2 ELSE 3 END, id`
-    )
-    .all() as Staff[];
+export async function listStaff(): Promise<Staff[]> {
+  return all<Staff>(
+    `SELECT * FROM staff
+     ORDER BY CASE role WHEN 'Doctor' THEN 0 WHEN 'Front Desk' THEN 1 WHEN 'Nurse' THEN 2 ELSE 3 END, id`
+  );
 }
 
-function ensureStaff(id: number | null) {
+async function ensureStaff(id: number | null) {
   if (id === null) return;
-  const row = getDb().prepare("SELECT id FROM staff WHERE id = ?").get(id);
+  const row = await first<{ id: number }>("SELECT id FROM staff WHERE id = ?", [id]);
   if (!row) throw new HttpError(400, "Selected staff member does not exist");
 }
 
 /* ------------------------------------------------------------------ Leads */
 
-export function listLeads(filters: { search?: string; status?: string; source?: string } = {}): Lead[] {
-  const rows = getDb()
-    .prepare("SELECT * FROM leads ORDER BY created_at DESC, id DESC")
-    .all() as Lead[];
+export async function listLeads(
+  filters: { search?: string; status?: string; source?: string } = {}
+): Promise<Lead[]> {
+  const rows = await all<Lead>("SELECT * FROM leads ORDER BY created_at DESC, id DESC");
   const search = (filters.search ?? "").trim().toLowerCase();
   return rows.filter((l) => {
     if (filters.status && l.status !== filters.status) return false;
@@ -169,12 +190,11 @@ export function listLeads(filters: { search?: string; status?: string; source?: 
   });
 }
 
-export function getLead(id: number): Lead | null {
-  const row = getDb().prepare("SELECT * FROM leads WHERE id = ?").get(id);
-  return (row as Lead | undefined) ?? null;
+export async function getLead(id: number): Promise<Lead | null> {
+  return first<Lead>("SELECT * FROM leads WHERE id = ?", [id]);
 }
 
-export function createLead(input: Record<string, unknown>): Lead {
+export async function createLead(input: Record<string, unknown>): Promise<Lead> {
   const name = text(input.name);
   const phone = text(input.phone);
   if (!name) throw new HttpError(400, "Name is required");
@@ -183,12 +203,10 @@ export function createLead(input: Record<string, unknown>): Lead {
   const status = parseLeadStatus(input.status);
   if (status === "converted") throw new HttpError(400, "New leads cannot start as converted");
   const ts = nowIso();
-  const res = getDb()
-    .prepare(
-      `INSERT INTO leads (name, phone, email, source, status, notes, converted_patient_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`
-    )
-    .run(
+  const res = await run(
+    `INSERT INTO leads (name, phone, email, source, status, notes, converted_patient_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    [
       name,
       phone,
       nullableText(input.email),
@@ -196,15 +214,16 @@ export function createLead(input: Record<string, unknown>): Lead {
       status,
       nullableText(input.notes),
       ts,
-      ts
-    );
-  const id = Number(res.lastInsertRowid);
-  logActivity("lead", id, "created", { name });
-  return getLead(id)!;
+      ts,
+    ]
+  );
+  const id = res.lastInsertRowid;
+  await logActivity("lead", id, "created", { name });
+  return (await getLead(id))!;
 }
 
-export function updateLead(id: number, patch: Record<string, unknown>): Lead {
-  const existing = getLead(id);
+export async function updateLead(id: number, patch: Record<string, unknown>): Promise<Lead> {
+  const existing = await getLead(id);
   if (!existing) throw new HttpError(404, "Lead not found");
 
   const name = patch.name !== undefined ? text(patch.name) : existing.name;
@@ -231,51 +250,46 @@ export function updateLead(id: number, patch: Record<string, unknown>): Lead {
   const source = patch.source !== undefined ? parseSource(patch.source) : existing.source;
   const notes = patch.notes !== undefined ? nullableText(patch.notes) : existing.notes;
 
-  getDb()
-    .prepare(
-      `UPDATE leads SET name = ?, phone = ?, email = ?, source = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?`
-    )
-    .run(name, phone, email, source, status, notes, nowIso(), id);
-  logActivity("lead", id, "updated", { name });
-  return getLead(id)!;
+  await run(
+    `UPDATE leads SET name = ?, phone = ?, email = ?, source = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?`,
+    [name, phone, email, source, status, notes, nowIso(), id]
+  );
+  await logActivity("lead", id, "updated", { name });
+  return (await getLead(id))!;
 }
 
-export function deleteLead(id: number): void {
-  const existing = getLead(id);
+export async function deleteLead(id: number): Promise<void> {
+  const existing = await getLead(id);
   if (!existing) throw new HttpError(404, "Lead not found");
-  getDb().prepare("DELETE FROM leads WHERE id = ?").run(id);
-  logActivity("lead", id, "deleted", { name: existing.name });
+  await run("DELETE FROM leads WHERE id = ?", [id]);
+  await logActivity("lead", id, "deleted", { name: existing.name });
 }
 
-export function convertLead(id: number): Patient {
-  const db = getDb();
-  const lead = getLead(id);
+export async function convertLead(id: number): Promise<Patient> {
+  const lead = await getLead(id);
   if (!lead) throw new HttpError(404, "Lead not found");
   if (lead.status === "lost") throw new HttpError(400, "Lost leads cannot be converted");
   if (lead.converted_patient_id) {
-    const existing = getPatientRow(lead.converted_patient_id);
+    const existing = await getPatientRow(lead.converted_patient_id);
     if (existing) return existing;
   }
   const ts = nowIso();
-  const patientId = db.transaction(() => {
-    const res = db
-      .prepare(
-        `INSERT INTO patients (name, phone, email, dob, gender, address, blood_group, primary_doctor_id, medical_notes, source_lead_id, created_at, updated_at)
-         VALUES (?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?)`
-      )
-      .run(lead.name, lead.phone, lead.email, lead.notes, lead.id, ts, ts);
-    const pid = Number(res.lastInsertRowid);
-    db.prepare(
-      "UPDATE leads SET status = 'converted', converted_patient_id = ?, updated_at = ? WHERE id = ?"
-    ).run(pid, ts, id);
-    return pid;
-  })();
-  logActivity("lead", id, "converted", { name: lead.name });
-  logActivity("patient", patientId, "created", { name: lead.name });
-  return getPatientRow(patientId)!;
+  const res = await run(
+    `INSERT INTO patients (name, phone, email, dob, gender, address, blood_group, primary_doctor_id, medical_notes, source_lead_id, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?)`,
+    [lead.name, lead.phone, lead.email, lead.notes, lead.id, ts, ts]
+  );
+  const patientId = res.lastInsertRowid;
+  await run(
+    "UPDATE leads SET status = 'converted', converted_patient_id = ?, updated_at = ? WHERE id = ?",
+    [patientId, ts, id]
+  );
+  await logActivity("lead", id, "converted", { name: lead.name });
+  await logActivity("patient", patientId, "created", { name: lead.name });
+  return (await getPatientRow(patientId))!;
 }
 
-export function importLeads(csvText: string): ImportResult {
+export async function importLeads(csvText: string): Promise<ImportResult> {
   if (!csvText || !csvText.trim()) throw new HttpError(400, "CSV content is empty");
   const rows = parseCsv(csvText);
   if (rows.length < 2) {
@@ -293,48 +307,44 @@ export function importLeads(csvText: string): ImportResult {
   const iStatus = col("status");
   const iNotes = col("notes");
 
-  const db = getDb();
-  const existing = new Set(
-    (db.prepare("SELECT phone FROM leads").all() as Array<{ phone: string }>).map((r) =>
-      normalizePhone(r.phone)
-    )
-  );
+  const existingRows = await all<{ phone: string }>("SELECT phone FROM leads");
+  const existing = new Set(existingRows.map((r) => normalizePhone(r.phone)));
   const errors: string[] = [];
   let imported = 0;
   let skipped = 0;
-  const insert = db.prepare(
-    `INSERT INTO leads (name, phone, email, source, status, notes, converted_patient_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`
-  );
 
-  db.transaction(() => {
-    rows.slice(1).forEach((row, i) => {
-      const rowNo = i + 2;
-      const cell = (idx: number) => (idx >= 0 ? (row[idx] ?? "").trim() : "");
-      const name = cell(iName);
-      const phone = cell(iPhone);
-      if (!name || !phone) {
-        skipped++;
-        errors.push(`Row ${rowNo}: missing name or phone`);
-        return;
-      }
-      const norm = normalizePhone(phone);
-      if (norm.length < 10) {
-        skipped++;
-        errors.push(`Row ${rowNo}: phone "${phone}" is not valid`);
-        return;
-      }
-      if (existing.has(norm)) {
-        skipped++;
-        errors.push(`Row ${rowNo}: duplicate phone ${phone}`);
-        return;
-      }
-      const rawStatus = cell(iStatus).toLowerCase();
-      const status: LeadStatus = ["new", "contacted", "qualified", "lost"].includes(rawStatus)
-        ? (rawStatus as LeadStatus)
-        : "new";
-      const ts = nowIso();
-      const res = insert.run(
+  const entries = rows.slice(1);
+  for (let i = 0; i < entries.length; i++) {
+    const row = entries[i];
+    const rowNo = i + 2;
+    const cell = (idx: number) => (idx >= 0 ? (row[idx] ?? "").trim() : "");
+    const name = cell(iName);
+    const phone = cell(iPhone);
+    if (!name || !phone) {
+      skipped++;
+      errors.push(`Row ${rowNo}: missing name or phone`);
+      continue;
+    }
+    const norm = normalizePhone(phone);
+    if (norm.length < 10) {
+      skipped++;
+      errors.push(`Row ${rowNo}: phone "${phone}" is not valid`);
+      continue;
+    }
+    if (existing.has(norm)) {
+      skipped++;
+      errors.push(`Row ${rowNo}: duplicate phone ${phone}`);
+      continue;
+    }
+    const rawStatus = cell(iStatus).toLowerCase();
+    const status: LeadStatus = ["new", "contacted", "qualified", "lost"].includes(rawStatus)
+      ? (rawStatus as LeadStatus)
+      : "new";
+    const ts = nowIso();
+    const res = await run(
+      `INSERT INTO leads (name, phone, email, source, status, notes, converted_patient_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      [
         name,
         phone,
         cell(iEmail) || null,
@@ -342,13 +352,13 @@ export function importLeads(csvText: string): ImportResult {
         status,
         cell(iNotes) || null,
         ts,
-        ts
-      );
-      existing.add(norm);
-      imported++;
-      logActivity("lead", Number(res.lastInsertRowid), "imported", { name });
-    });
-  })();
+        ts,
+      ]
+    );
+    existing.add(norm);
+    imported++;
+    await logActivity("lead", res.lastInsertRowid, "imported", { name });
+  }
   return { imported, skipped, errors };
 }
 
@@ -362,15 +372,18 @@ const PATIENT_SELECT = `
   LEFT JOIN staff s ON s.id = p.primary_doctor_id
 `;
 
-function getPatientRow(id: number): Patient | null {
-  const row = getDb().prepare(`${PATIENT_SELECT} WHERE p.id = ?`).get(id);
-  return (row as Patient | undefined) ?? null;
+async function getPatientRow(id: number): Promise<Patient | null> {
+  const row = await first<Patient>(`${PATIENT_SELECT} WHERE p.id = ?`, [id]);
+  if (!row) return null;
+  return {
+    ...row,
+    id: Number(row.id),
+    primary_doctor_id: row.primary_doctor_id === null ? null : Number(row.primary_doctor_id),
+  };
 }
 
-export function listPatients(search?: string): Patient[] {
-  const rows = getDb()
-    .prepare(`${PATIENT_SELECT} ORDER BY p.created_at DESC, p.id DESC`)
-    .all() as Patient[];
+export async function listPatients(search?: string): Promise<Patient[]> {
+  const rows = await all<Patient>(`${PATIENT_SELECT} ORDER BY p.created_at DESC, p.id DESC`);
   const q = (search ?? "").trim().toLowerCase();
   if (!q) return rows;
   return rows.filter((p) =>
@@ -378,24 +391,22 @@ export function listPatients(search?: string): Patient[] {
   );
 }
 
-export function createPatient(input: Record<string, unknown>): Patient {
+export async function createPatient(input: Record<string, unknown>): Promise<Patient> {
   const name = text(input.name);
   const phone = text(input.phone);
   if (!name) throw new HttpError(400, "Name is required");
   if (!phone) throw new HttpError(400, "Phone is required");
   if (normalizePhone(phone).length < 10) throw new HttpError(400, "Phone must have at least 10 digits");
   const doctorId = optId(input.primary_doctor_id);
-  ensureStaff(doctorId);
+  await ensureStaff(doctorId);
   const gender = parseGender(input.gender);
   const dob = nullableText(input.dob);
   if (dob && !isValidDate(dob)) throw new HttpError(400, "Date of birth is invalid");
   const ts = nowIso();
-  const res = getDb()
-    .prepare(
-      `INSERT INTO patients (name, phone, email, dob, gender, address, blood_group, primary_doctor_id, medical_notes, source_lead_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
-    )
-    .run(
+  const res = await run(
+    `INSERT INTO patients (name, phone, email, dob, gender, address, blood_group, primary_doctor_id, medical_notes, source_lead_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    [
       name,
       phone,
       nullableText(input.email),
@@ -406,15 +417,16 @@ export function createPatient(input: Record<string, unknown>): Patient {
       doctorId,
       nullableText(input.medical_notes),
       ts,
-      ts
-    );
-  const id = Number(res.lastInsertRowid);
-  logActivity("patient", id, "created", { name });
-  return getPatientRow(id)!;
+      ts,
+    ]
+  );
+  const id = res.lastInsertRowid;
+  await logActivity("patient", id, "created", { name });
+  return (await getPatientRow(id))!;
 }
 
-export function updatePatient(id: number, patch: Record<string, unknown>): Patient {
-  const existing = getPatientRow(id);
+export async function updatePatient(id: number, patch: Record<string, unknown>): Promise<Patient> {
+  const existing = await getPatientRow(id);
   if (!existing) throw new HttpError(404, "Patient not found");
 
   const name = patch.name !== undefined ? text(patch.name) : existing.name;
@@ -431,35 +443,34 @@ export function updatePatient(id: number, patch: Record<string, unknown>): Patie
   const bloodGroup = patch.blood_group !== undefined ? nullableText(patch.blood_group) : existing.blood_group;
   const doctorId =
     patch.primary_doctor_id !== undefined ? optId(patch.primary_doctor_id) : existing.primary_doctor_id;
-  ensureStaff(doctorId);
+  await ensureStaff(doctorId);
   const notes = patch.medical_notes !== undefined ? nullableText(patch.medical_notes) : existing.medical_notes;
 
-  getDb()
-    .prepare(
-      `UPDATE patients SET name = ?, phone = ?, email = ?, dob = ?, gender = ?, address = ?, blood_group = ?,
-       primary_doctor_id = ?, medical_notes = ?, updated_at = ? WHERE id = ?`
-    )
-    .run(name, phone, email, dob, gender, address, bloodGroup, doctorId, notes, nowIso(), id);
-  logActivity("patient", id, "updated", { name });
-  return getPatientRow(id)!;
+  await run(
+    `UPDATE patients SET name = ?, phone = ?, email = ?, dob = ?, gender = ?, address = ?, blood_group = ?,
+     primary_doctor_id = ?, medical_notes = ?, updated_at = ? WHERE id = ?`,
+    [name, phone, email, dob, gender, address, bloodGroup, doctorId, notes, nowIso(), id]
+  );
+  await logActivity("patient", id, "updated", { name });
+  return (await getPatientRow(id))!;
 }
 
-export function deletePatient(id: number): void {
-  const existing = getPatientRow(id);
+export async function deletePatient(id: number): Promise<void> {
+  const existing = await getPatientRow(id);
   if (!existing) throw new HttpError(404, "Patient not found");
-  logActivity("patient", id, "deleted", { name: existing.name });
-  getDb().prepare("DELETE FROM patients WHERE id = ?").run(id);
+  await logActivity("patient", id, "deleted", { name: existing.name });
+  await run("DELETE FROM patients WHERE id = ?", [id]);
 }
 
-export function getPatientDetail(id: number): PatientDetail | null {
-  const patient = getPatientRow(id);
+export async function getPatientDetail(id: number): Promise<PatientDetail | null> {
+  const patient = await getPatientRow(id);
   if (!patient) return null;
-  return {
-    patient,
-    follow_ups: listFollowUps({ patient_id: id }),
-    tasks: listTasks({ patient_id: id }),
-    activity: listActivity(50, "patient", id),
-  };
+  const [follow_ups, tasks, activity] = await Promise.all([
+    listFollowUps({ patient_id: id }),
+    listTasks({ patient_id: id }),
+    listActivity(50, "patient", id),
+  ]);
+  return { patient, follow_ups, tasks, activity };
 }
 
 /* -------------------------------------------------------------- Follow-ups */
@@ -484,9 +495,9 @@ function mapFollowUp(row: Record<string, unknown>): FollowUp {
   };
 }
 
-function getFollowUpRow(id: number): FollowUp | null {
-  const row = getDb().prepare(`${FOLLOWUP_SELECT} WHERE f.id = ?`).get(id);
-  return row ? mapFollowUp(row as Record<string, unknown>) : null;
+async function getFollowUpRow(id: number): Promise<FollowUp | null> {
+  const row = await first<Record<string, unknown>>(`${FOLLOWUP_SELECT} WHERE f.id = ?`, [id]);
+  return row ? mapFollowUp(row) : null;
 }
 
 export interface FollowUpFilters {
@@ -497,12 +508,9 @@ export interface FollowUpFilters {
   lead_id?: number | null;
 }
 
-export function listFollowUps(filters: FollowUpFilters = {}): FollowUp[] {
-  let rows = (
-    getDb()
-      .prepare(`${FOLLOWUP_SELECT} ORDER BY f.due_at ASC, f.id ASC`)
-      .all() as Array<Record<string, unknown>>
-  ).map(mapFollowUp);
+export async function listFollowUps(filters: FollowUpFilters = {}): Promise<FollowUp[]> {
+  const raw = await all<Record<string, unknown>>(`${FOLLOWUP_SELECT} ORDER BY f.due_at ASC, f.id ASC`);
+  let rows = raw.map(mapFollowUp);
 
   const now = Date.now();
   const startDay = startOfToday();
@@ -529,35 +537,32 @@ export function listFollowUps(filters: FollowUpFilters = {}): FollowUp[] {
   return rows;
 }
 
-function validateFollowUpLinks(leadId: number | null, patientId: number | null) {
+async function validateFollowUpLinks(leadId: number | null, patientId: number | null) {
   if (!leadId && !patientId) throw new HttpError(400, "Link the follow-up to a lead or a patient");
-  const db = getDb();
-  if (leadId && !db.prepare("SELECT id FROM leads WHERE id = ?").get(leadId)) {
+  if (leadId && !(await first("SELECT id FROM leads WHERE id = ?", [leadId]))) {
     throw new HttpError(400, "Selected lead does not exist");
   }
-  if (patientId && !db.prepare("SELECT id FROM patients WHERE id = ?").get(patientId)) {
+  if (patientId && !(await first("SELECT id FROM patients WHERE id = ?", [patientId]))) {
     throw new HttpError(400, "Selected patient does not exist");
   }
 }
 
-export function createFollowUp(input: Record<string, unknown>): FollowUp {
+export async function createFollowUp(input: Record<string, unknown>): Promise<FollowUp> {
   const title = text(input.title);
   if (!title) throw new HttpError(400, "Title is required");
   const dueAt = text(input.due_at);
   if (!isValidDate(dueAt)) throw new HttpError(400, "A valid due date and time is required");
   const leadId = optId(input.lead_id);
   const patientId = optId(input.patient_id);
-  validateFollowUpLinks(leadId, patientId);
+  await validateFollowUpLinks(leadId, patientId);
   const assignee = optId(input.assigned_to);
-  ensureStaff(assignee);
+  await ensureStaff(assignee);
   const status = input.status !== undefined ? parseFollowUpStatus(input.status) : "pending";
   const ts = nowIso();
-  const res = getDb()
-    .prepare(
-      `INSERT INTO follow_ups (title, notes, lead_id, patient_id, assigned_to, due_at, status, completed_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+  const res = await run(
+    `INSERT INTO follow_ups (title, notes, lead_id, patient_id, assigned_to, due_at, status, completed_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
       title,
       nullableText(input.notes),
       leadId,
@@ -566,15 +571,16 @@ export function createFollowUp(input: Record<string, unknown>): FollowUp {
       new Date(dueAt).toISOString(),
       status,
       status === "done" ? ts : null,
-      ts
-    );
-  const id = Number(res.lastInsertRowid);
-  logActivity("follow_up", id, "created", { name: title });
-  return getFollowUpRow(id)!;
+      ts,
+    ]
+  );
+  const id = res.lastInsertRowid;
+  await logActivity("follow_up", id, "created", { name: title });
+  return (await getFollowUpRow(id))!;
 }
 
-export function updateFollowUp(id: number, patch: Record<string, unknown>): FollowUp {
-  const existing = getFollowUpRow(id);
+export async function updateFollowUp(id: number, patch: Record<string, unknown>): Promise<FollowUp> {
+  const existing = await getFollowUpRow(id);
   if (!existing) throw new HttpError(404, "Follow-up not found");
 
   const title = patch.title !== undefined ? text(patch.title) : existing.title;
@@ -582,9 +588,9 @@ export function updateFollowUp(id: number, patch: Record<string, unknown>): Foll
   const notes = patch.notes !== undefined ? nullableText(patch.notes) : existing.notes;
   const leadId = patch.lead_id !== undefined ? optId(patch.lead_id) : existing.lead_id;
   const patientId = patch.patient_id !== undefined ? optId(patch.patient_id) : existing.patient_id;
-  validateFollowUpLinks(leadId, patientId);
+  await validateFollowUpLinks(leadId, patientId);
   const assignee = patch.assigned_to !== undefined ? optId(patch.assigned_to) : existing.assigned_to;
-  ensureStaff(assignee);
+  await ensureStaff(assignee);
   const dueAt = patch.due_at !== undefined ? text(patch.due_at) : existing.due_at;
   if (!isValidDate(dueAt)) throw new HttpError(400, "A valid due date and time is required");
   const status = patch.status !== undefined ? parseFollowUpStatus(patch.status) : existing.status;
@@ -592,11 +598,9 @@ export function updateFollowUp(id: number, patch: Record<string, unknown>): Foll
   if (status === "done" && existing.status !== "done") completedAt = nowIso();
   if (status !== "done") completedAt = null;
 
-  getDb()
-    .prepare(
-      `UPDATE follow_ups SET title = ?, notes = ?, lead_id = ?, patient_id = ?, assigned_to = ?, due_at = ?, status = ?, completed_at = ? WHERE id = ?`
-    )
-    .run(
+  await run(
+    `UPDATE follow_ups SET title = ?, notes = ?, lead_id = ?, patient_id = ?, assigned_to = ?, due_at = ?, status = ?, completed_at = ? WHERE id = ?`,
+    [
       title,
       notes,
       leadId,
@@ -605,19 +609,23 @@ export function updateFollowUp(id: number, patch: Record<string, unknown>): Foll
       new Date(dueAt).toISOString(),
       status,
       completedAt,
-      id
-    );
-  logActivity("follow_up", id, status === "done" && existing.status !== "done" ? "completed" : "updated", {
-    name: title,
-  });
-  return getFollowUpRow(id)!;
+      id,
+    ]
+  );
+  await logActivity(
+    "follow_up",
+    id,
+    status === "done" && existing.status !== "done" ? "completed" : "updated",
+    { name: title }
+  );
+  return (await getFollowUpRow(id))!;
 }
 
-export function deleteFollowUp(id: number): void {
-  const existing = getFollowUpRow(id);
+export async function deleteFollowUp(id: number): Promise<void> {
+  const existing = await getFollowUpRow(id);
   if (!existing) throw new HttpError(404, "Follow-up not found");
-  logActivity("follow_up", id, "deleted", { name: existing.title });
-  getDb().prepare("DELETE FROM follow_ups WHERE id = ?").run(id);
+  await logActivity("follow_up", id, "deleted", { name: existing.title });
+  await run("DELETE FROM follow_ups WHERE id = ?", [id]);
 }
 
 /* ------------------------------------------------------------------ Tasks */
@@ -643,9 +651,9 @@ function mapTask(row: Record<string, unknown>): Task {
   };
 }
 
-function getTaskRow(id: number): Task | null {
-  const row = getDb().prepare(`${TASK_SELECT} WHERE t.id = ?`).get(id);
-  return row ? mapTask(row as Record<string, unknown>) : null;
+async function getTaskRow(id: number): Promise<Task | null> {
+  const row = await first<Record<string, unknown>>(`${TASK_SELECT} WHERE t.id = ?`, [id]);
+  return row ? mapTask(row) : null;
 }
 
 export interface TaskFilters {
@@ -656,17 +664,14 @@ export interface TaskFilters {
   lead_id?: number | null;
 }
 
-export function listTasks(filters: TaskFilters = {}): Task[] {
-  let rows = (
-    getDb()
-      .prepare(
-        `${TASK_SELECT}
-         ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END,
-                  CASE WHEN t.due_at IS NULL THEN 1 ELSE 0 END,
-                  t.due_at ASC, t.id DESC`
-      )
-      .all() as Array<Record<string, unknown>>
-  ).map(mapTask);
+export async function listTasks(filters: TaskFilters = {}): Promise<Task[]> {
+  const raw = await all<Record<string, unknown>>(
+    `${TASK_SELECT}
+     ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END,
+              CASE WHEN t.due_at IS NULL THEN 1 ELSE 0 END,
+              t.due_at ASC, t.id DESC`
+  );
+  let rows = raw.map(mapTask);
 
   if (filters.status) rows = rows.filter((t) => t.status === filters.status);
   if (filters.priority) rows = rows.filter((t) => t.priority === filters.priority);
@@ -676,35 +681,32 @@ export function listTasks(filters: TaskFilters = {}): Task[] {
   return rows;
 }
 
-function validateTaskLinks(leadId: number | null, patientId: number | null) {
-  const db = getDb();
-  if (leadId && !db.prepare("SELECT id FROM leads WHERE id = ?").get(leadId)) {
+async function validateTaskLinks(leadId: number | null, patientId: number | null) {
+  if (leadId && !(await first("SELECT id FROM leads WHERE id = ?", [leadId]))) {
     throw new HttpError(400, "Selected lead does not exist");
   }
-  if (patientId && !db.prepare("SELECT id FROM patients WHERE id = ?").get(patientId)) {
+  if (patientId && !(await first("SELECT id FROM patients WHERE id = ?", [patientId]))) {
     throw new HttpError(400, "Selected patient does not exist");
   }
 }
 
-export function createTask(input: Record<string, unknown>): Task {
+export async function createTask(input: Record<string, unknown>): Promise<Task> {
   const title = text(input.title);
   if (!title) throw new HttpError(400, "Title is required");
   const leadId = optId(input.lead_id);
   const patientId = optId(input.patient_id);
-  validateTaskLinks(leadId, patientId);
+  await validateTaskLinks(leadId, patientId);
   const assignee = optId(input.assigned_to);
-  ensureStaff(assignee);
+  await ensureStaff(assignee);
   const priority = input.priority !== undefined ? parsePriority(input.priority) : "medium";
   const status = input.status !== undefined ? parseTaskStatus(input.status) : "todo";
   const dueRaw = nullableText(input.due_at);
   if (dueRaw && !isValidDate(dueRaw)) throw new HttpError(400, "Due date is invalid");
   const ts = nowIso();
-  const res = getDb()
-    .prepare(
-      `INSERT INTO tasks (title, description, lead_id, patient_id, assigned_to, priority, status, due_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+  const res = await run(
+    `INSERT INTO tasks (title, description, lead_id, patient_id, assigned_to, priority, status, due_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
       title,
       nullableText(input.description),
       leadId,
@@ -714,15 +716,16 @@ export function createTask(input: Record<string, unknown>): Task {
       status,
       dueRaw ? new Date(dueRaw).toISOString() : null,
       ts,
-      ts
-    );
-  const id = Number(res.lastInsertRowid);
-  logActivity("task", id, "created", { name: title });
-  return getTaskRow(id)!;
+      ts,
+    ]
+  );
+  const id = res.lastInsertRowid;
+  await logActivity("task", id, "created", { name: title });
+  return (await getTaskRow(id))!;
 }
 
-export function updateTask(id: number, patch: Record<string, unknown>): Task {
-  const existing = getTaskRow(id);
+export async function updateTask(id: number, patch: Record<string, unknown>): Promise<Task> {
+  const existing = await getTaskRow(id);
   if (!existing) throw new HttpError(404, "Task not found");
 
   const title = patch.title !== undefined ? text(patch.title) : existing.title;
@@ -731,19 +734,17 @@ export function updateTask(id: number, patch: Record<string, unknown>): Task {
     patch.description !== undefined ? nullableText(patch.description) : existing.description;
   const leadId = patch.lead_id !== undefined ? optId(patch.lead_id) : existing.lead_id;
   const patientId = patch.patient_id !== undefined ? optId(patch.patient_id) : existing.patient_id;
-  validateTaskLinks(leadId, patientId);
+  await validateTaskLinks(leadId, patientId);
   const assignee = patch.assigned_to !== undefined ? optId(patch.assigned_to) : existing.assigned_to;
-  ensureStaff(assignee);
+  await ensureStaff(assignee);
   const priority = patch.priority !== undefined ? parsePriority(patch.priority) : existing.priority;
   const status = patch.status !== undefined ? parseTaskStatus(patch.status) : existing.status;
   const dueRaw = patch.due_at !== undefined ? nullableText(patch.due_at) : existing.due_at;
   if (dueRaw && !isValidDate(dueRaw)) throw new HttpError(400, "Due date is invalid");
 
-  getDb()
-    .prepare(
-      `UPDATE tasks SET title = ?, description = ?, lead_id = ?, patient_id = ?, assigned_to = ?, priority = ?, status = ?, due_at = ?, updated_at = ? WHERE id = ?`
-    )
-    .run(
+  await run(
+    `UPDATE tasks SET title = ?, description = ?, lead_id = ?, patient_id = ?, assigned_to = ?, priority = ?, status = ?, due_at = ?, updated_at = ? WHERE id = ?`,
+    [
       title,
       description,
       leadId,
@@ -753,42 +754,48 @@ export function updateTask(id: number, patch: Record<string, unknown>): Task {
       status,
       dueRaw ? new Date(dueRaw).toISOString() : null,
       nowIso(),
-      id
-    );
-  logActivity("task", id, status === "done" && existing.status !== "done" ? "completed" : "updated", {
-    name: title,
-  });
-  return getTaskRow(id)!;
+      id,
+    ]
+  );
+  await logActivity(
+    "task",
+    id,
+    status === "done" && existing.status !== "done" ? "completed" : "updated",
+    { name: title }
+  );
+  return (await getTaskRow(id))!;
 }
 
-export function deleteTask(id: number): void {
-  const existing = getTaskRow(id);
+export async function deleteTask(id: number): Promise<void> {
+  const existing = await getTaskRow(id);
   if (!existing) throw new HttpError(404, "Task not found");
-  logActivity("task", id, "deleted", { name: existing.title });
-  getDb().prepare("DELETE FROM tasks WHERE id = ?").run(id);
+  await logActivity("task", id, "deleted", { name: existing.title });
+  await run("DELETE FROM tasks WHERE id = ?", [id]);
 }
 
 /* -------------------------------------------------------------- Dashboard */
 
-export function listActivity(limit: number, entityType?: string, entityId?: number): ActivityItem[] {
-  const db = getDb();
+export async function listActivity(
+  limit: number,
+  entityType?: string,
+  entityId?: number
+): Promise<ActivityItem[]> {
   let rows: Array<Record<string, unknown>>;
   if (entityType && entityId) {
-    rows = db
-      .prepare(
-        "SELECT * FROM activity_log WHERE entity_type = ? AND entity_id = ? ORDER BY created_at DESC, id DESC LIMIT ?"
-      )
-      .all(entityType, entityId, limit) as Array<Record<string, unknown>>;
+    rows = await all<Record<string, unknown>>(
+      "SELECT * FROM activity_log WHERE entity_type = ? AND entity_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+      [entityType, entityId, limit]
+    );
   } else {
-    rows = db
-      .prepare("SELECT * FROM activity_log ORDER BY created_at DESC, id DESC LIMIT ?")
-      .all(limit) as Array<Record<string, unknown>>;
+    rows = await all<Record<string, unknown>>(
+      "SELECT * FROM activity_log ORDER BY created_at DESC, id DESC LIMIT ?",
+      [limit]
+    );
   }
   return rows.map(mapActivity);
 }
 
-export function getDashboard(): DashboardData {
-  const db = getDb();
+export async function getDashboard(): Promise<DashboardData> {
   const pipeline: Record<LeadStatus, number> = {
     new: 0,
     contacted: 0,
@@ -797,19 +804,21 @@ export function getDashboard(): DashboardData {
     lost: 0,
   };
   let leadsTotal = 0;
-  const leadGroups = db
-    .prepare("SELECT status, COUNT(*) AS c FROM leads GROUP BY status")
-    .all() as Array<{ status: LeadStatus; c: number }>;
+  const leadGroups = await all<{ status: LeadStatus; c: number }>(
+    "SELECT status, COUNT(*) AS c FROM leads GROUP BY status"
+  );
   for (const g of leadGroups) {
-    if (g.status in pipeline) pipeline[g.status] = g.c;
-    leadsTotal += g.c;
+    const c = Number(g.c);
+    if (g.status in pipeline) pipeline[g.status] = c;
+    leadsTotal += c;
   }
-  const patientsTotal = (db.prepare("SELECT COUNT(*) AS c FROM patients").get() as { c: number }).c;
+  const patientCountRow = await first<{ c: number }>("SELECT COUNT(*) AS c FROM patients");
+  const patientsTotal = Number(patientCountRow?.c ?? 0);
 
   const now = Date.now();
   const startDay = startOfToday();
   const endDay = endOfToday();
-  const pendingFollowUps = listFollowUps({ status: "pending" });
+  const pendingFollowUps = await listFollowUps({ status: "pending" });
   const followupsOverdue = pendingFollowUps.filter(
     (f) => new Date(f.due_at).getTime() < now
   ).length;
@@ -817,7 +826,8 @@ export function getDashboard(): DashboardData {
     (f) => f.due_at >= startDay && f.due_at <= endDay
   ).length;
 
-  const openTasks = listTasks().filter((t) => t.status !== "done");
+  const allTasks = await listTasks();
+  const openTasks = allTasks.filter((t) => t.status !== "done");
   const tasksOverdue = openTasks.filter((t) => t.is_overdue).length;
 
   const followups = pendingFollowUps
@@ -835,6 +845,8 @@ export function getDashboard(): DashboardData {
     })
     .slice(0, 10);
 
+  const recent_activity = await listActivity(10);
+
   return {
     leads_total: leadsTotal,
     leads_new: pipeline.new,
@@ -846,6 +858,6 @@ export function getDashboard(): DashboardData {
     lead_pipeline: pipeline,
     followups,
     tasks,
-    recent_activity: listActivity(10),
+    recent_activity,
   };
 }

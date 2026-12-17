@@ -8,3 +8,6 @@ next-env.d.ts
 dev.log
 dev.err
 dev.pid
+
+.vercel
+.env*

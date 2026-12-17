@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST() {
   try {
-    resetDemo();
+    await resetDemo();
     return ok({ reset: true });
   } catch (e) {
     return fail(e);
