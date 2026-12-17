@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiSend } from "@/lib/api";
-import { BLOOD_GROUPS, type Patient, type Staff } from "@/lib/types";
+import { BLOOD_GROUPS, DEPARTMENTS, type Patient, type Staff } from "@/lib/types";
 import { Button, Field, Input, Modal, Select, Textarea } from "@/components/ui";
 import { useToast } from "@/components/toast";
 
@@ -22,7 +22,9 @@ export function PatientFormModal({
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
+  const [department, setDepartment] = useState("");
   const [dob, setDob] = useState("");
   const [gender, setGender] = useState("");
   const [bloodGroup, setBloodGroup] = useState("");
@@ -36,7 +38,9 @@ export function PatientFormModal({
     if (!open) return;
     setName(patient?.name ?? "");
     setPhone(patient?.phone ?? "");
+    setWhatsapp(patient?.whatsapp ?? "");
     setEmail(patient?.email ?? "");
+    setDepartment(patient?.department ?? "");
     setDob(patient?.dob ?? "");
     setGender(patient?.gender ?? "");
     setBloodGroup(patient?.blood_group ?? "");
@@ -60,7 +64,9 @@ export function PatientFormModal({
       const payload = {
         name,
         phone,
+        whatsapp: whatsapp || null,
         email,
+        department: department || null,
         dob: dob || null,
         gender: gender || null,
         blood_group: bloodGroup || null,
@@ -109,6 +115,14 @@ export function PatientFormModal({
             inputMode="tel"
           />
         </Field>
+        <Field label="WhatsApp number">
+          <Input
+            value={whatsapp}
+            onChange={(e) => setWhatsapp(e.target.value)}
+            placeholder="Same as phone if blank"
+            inputMode="tel"
+          />
+        </Field>
         <Field label="Email">
           <Input
             type="email"
@@ -116,6 +130,16 @@ export function PatientFormModal({
             onChange={(e) => setEmail(e.target.value)}
             placeholder="name@example.com"
           />
+        </Field>
+        <Field label="Department">
+          <Select value={department} onChange={(e) => setDepartment(e.target.value)}>
+            <option value="">Not assigned</option>
+            {DEPARTMENTS.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="Date of birth">
           <Input type="date" value={dob} onChange={(e) => setDob(e.target.value)} />

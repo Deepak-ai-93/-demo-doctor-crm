@@ -3,6 +3,7 @@ import { HttpError } from "./errors";
 import { parseCsv, normalizePhone } from "./csv";
 import type { InValue } from "@libsql/client";
 import {
+  DEPARTMENTS,
   LEAD_SOURCES,
   LEAD_STATUSES,
   FOLLOW_UP_STATUSES,
@@ -18,6 +19,7 @@ import {
   type Patient,
   type PatientDetail,
   type Priority,
+  type ReportsData,
   type Staff,
   type Task,
   type TaskStatus,
@@ -86,6 +88,13 @@ function parseSource(v: unknown): string {
   if (!s) return "Walk-in";
   const match = LEAD_SOURCES.find((x) => x.toLowerCase() === s.toLowerCase());
   return match ?? "Walk-in";
+}
+
+function parseDepartment(v: unknown): string | null {
+  const s = text(v);
+  if (!s) return null;
+  const match = DEPARTMENTS.find((d) => d.toLowerCase() === s.toLowerCase());
+  return match ?? null;
 }
 
 function parseFollowUpStatus(v: unknown): FollowUpStatus {
@@ -183,7 +192,7 @@ export async function listLeads(
     if (filters.status && l.status !== filters.status) return false;
     if (filters.source && l.source !== filters.source) return false;
     if (search) {
-      const hay = `${l.name} ${l.phone} ${l.email ?? ""} ${l.source} ${l.notes ?? ""}`.toLowerCase();
+      const hay = `${l.name} ${l.phone} ${l.whatsapp ?? ""} ${l.email ?? ""} ${l.department ?? ""} ${l.source} ${l.notes ?? ""}`.toLowerCase();
       if (!hay.includes(search)) return false;
     }
     return true;
@@ -204,12 +213,14 @@ export async function createLead(input: Record<string, unknown>): Promise<Lead> 
   if (status === "converted") throw new HttpError(400, "New leads cannot start as converted");
   const ts = nowIso();
   const res = await run(
-    `INSERT INTO leads (name, phone, email, source, status, notes, converted_patient_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    `INSERT INTO leads (name, phone, whatsapp, email, department, source, status, notes, converted_patient_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     [
       name,
       phone,
+      nullableText(input.whatsapp),
       nullableText(input.email),
+      parseDepartment(input.department),
       parseSource(input.source),
       status,
       nullableText(input.notes),
@@ -246,13 +257,16 @@ export async function updateLead(id: number, patch: Record<string, unknown>): Pr
     status = existing.converted_patient_id ? "converted" : next;
   }
 
+  const whatsapp = patch.whatsapp !== undefined ? nullableText(patch.whatsapp) : existing.whatsapp;
   const email = patch.email !== undefined ? nullableText(patch.email) : existing.email;
+  const department =
+    patch.department !== undefined ? parseDepartment(patch.department) : existing.department;
   const source = patch.source !== undefined ? parseSource(patch.source) : existing.source;
   const notes = patch.notes !== undefined ? nullableText(patch.notes) : existing.notes;
 
   await run(
-    `UPDATE leads SET name = ?, phone = ?, email = ?, source = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?`,
-    [name, phone, email, source, status, notes, nowIso(), id]
+    `UPDATE leads SET name = ?, phone = ?, whatsapp = ?, email = ?, department = ?, source = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?`,
+    [name, phone, whatsapp, email, department, source, status, notes, nowIso(), id]
   );
   await logActivity("lead", id, "updated", { name });
   return (await getLead(id))!;
@@ -275,9 +289,9 @@ export async function convertLead(id: number): Promise<Patient> {
   }
   const ts = nowIso();
   const res = await run(
-    `INSERT INTO patients (name, phone, email, dob, gender, address, blood_group, primary_doctor_id, medical_notes, source_lead_id, created_at, updated_at)
-     VALUES (?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?)`,
-    [lead.name, lead.phone, lead.email, lead.notes, lead.id, ts, ts]
+    `INSERT INTO patients (name, phone, whatsapp, email, department, dob, gender, address, blood_group, primary_doctor_id, medical_notes, source_lead_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?)`,
+    [lead.name, lead.phone, lead.whatsapp, lead.email, lead.department, lead.notes, lead.id, ts, ts]
   );
   const patientId = res.lastInsertRowid;
   await run(
@@ -302,7 +316,9 @@ export async function importLeads(csvText: string): Promise<ImportResult> {
   if (iName < 0 || iPhone < 0) {
     throw new HttpError(400, "CSV must include 'name' and 'phone' columns");
   }
+  const iWhatsapp = col("whatsapp");
   const iEmail = col("email");
+  const iDepartment = col("department");
   const iSource = col("source");
   const iStatus = col("status");
   const iNotes = col("notes");
@@ -342,12 +358,14 @@ export async function importLeads(csvText: string): Promise<ImportResult> {
       : "new";
     const ts = nowIso();
     const res = await run(
-      `INSERT INTO leads (name, phone, email, source, status, notes, converted_patient_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      `INSERT INTO leads (name, phone, whatsapp, email, department, source, status, notes, converted_patient_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
       [
         name,
         phone,
+        cell(iWhatsapp) || null,
         cell(iEmail) || null,
+        parseDepartment(cell(iDepartment)),
         parseSource(cell(iSource)),
         status,
         cell(iNotes) || null,
@@ -387,7 +405,9 @@ export async function listPatients(search?: string): Promise<Patient[]> {
   const q = (search ?? "").trim().toLowerCase();
   if (!q) return rows;
   return rows.filter((p) =>
-    `${p.name} ${p.phone} ${p.email ?? ""} ${p.primary_doctor_name ?? ""}`.toLowerCase().includes(q)
+    `${p.name} ${p.phone} ${p.whatsapp ?? ""} ${p.email ?? ""} ${p.department ?? ""} ${p.primary_doctor_name ?? ""}`
+      .toLowerCase()
+      .includes(q)
   );
 }
 
@@ -404,12 +424,14 @@ export async function createPatient(input: Record<string, unknown>): Promise<Pat
   if (dob && !isValidDate(dob)) throw new HttpError(400, "Date of birth is invalid");
   const ts = nowIso();
   const res = await run(
-    `INSERT INTO patients (name, phone, email, dob, gender, address, blood_group, primary_doctor_id, medical_notes, source_lead_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    `INSERT INTO patients (name, phone, whatsapp, email, department, dob, gender, address, blood_group, primary_doctor_id, medical_notes, source_lead_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     [
       name,
       phone,
+      nullableText(input.whatsapp),
       nullableText(input.email),
+      parseDepartment(input.department),
       dob,
       gender,
       nullableText(input.address),
@@ -435,7 +457,10 @@ export async function updatePatient(id: number, patch: Record<string, unknown>):
   if (!phone) throw new HttpError(400, "Phone is required");
   if (normalizePhone(phone).length < 10) throw new HttpError(400, "Phone must have at least 10 digits");
 
+  const whatsapp = patch.whatsapp !== undefined ? nullableText(patch.whatsapp) : existing.whatsapp;
   const email = patch.email !== undefined ? nullableText(patch.email) : existing.email;
+  const department =
+    patch.department !== undefined ? parseDepartment(patch.department) : existing.department;
   const dob = patch.dob !== undefined ? nullableText(patch.dob) : existing.dob;
   if (dob && !isValidDate(dob)) throw new HttpError(400, "Date of birth is invalid");
   const gender = patch.gender !== undefined ? parseGender(patch.gender) : existing.gender;
@@ -447,9 +472,9 @@ export async function updatePatient(id: number, patch: Record<string, unknown>):
   const notes = patch.medical_notes !== undefined ? nullableText(patch.medical_notes) : existing.medical_notes;
 
   await run(
-    `UPDATE patients SET name = ?, phone = ?, email = ?, dob = ?, gender = ?, address = ?, blood_group = ?,
+    `UPDATE patients SET name = ?, phone = ?, whatsapp = ?, email = ?, department = ?, dob = ?, gender = ?, address = ?, blood_group = ?,
      primary_doctor_id = ?, medical_notes = ?, updated_at = ? WHERE id = ?`,
-    [name, phone, email, dob, gender, address, bloodGroup, doctorId, notes, nowIso(), id]
+    [name, phone, whatsapp, email, department, dob, gender, address, bloodGroup, doctorId, notes, nowIso(), id]
   );
   await logActivity("patient", id, "updated", { name });
   return (await getPatientRow(id))!;
@@ -860,4 +885,15 @@ export async function getDashboard(): Promise<DashboardData> {
     tasks,
     recent_activity,
   };
+}
+
+export async function getReportsData(): Promise<ReportsData> {
+  const [leads, patients, follow_ups, tasks, staff] = await Promise.all([
+    listLeads(),
+    listPatients(),
+    listFollowUps(),
+    listTasks(),
+    listStaff(),
+  ]);
+  return { leads, patients, follow_ups, tasks, staff };
 }

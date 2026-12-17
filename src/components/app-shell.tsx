@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   CalendarClock,
   HeartPulse,
   LayoutDashboard,
@@ -24,6 +25,7 @@ const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/patients", label: "Patients", icon: Users },
   { href: "/follow-ups", label: "Follow-ups", icon: CalendarClock },
   { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/reports", label: "Reports", icon: BarChart3 },
 ];
 
 function pageTitle(pathname: string) {
@@ -33,7 +35,8 @@ function pageTitle(pathname: string) {
   if (pathname.startsWith("/patients")) return "Patients";
   if (pathname.startsWith("/follow-ups")) return "Follow-ups";
   if (pathname.startsWith("/tasks")) return "Tasks";
-  return "Sanjeevani";
+  if (pathname.startsWith("/reports")) return "Reports";
+  return "Topclues CRM";
 }
 
 function isActive(pathname: string, href: string) {
@@ -62,9 +65,9 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
         </span>
         <span>
           <span className="block font-display text-[19px] font-semibold leading-tight tracking-[-0.01em] text-ink">
-            Sanjeevani
+            Topclues
           </span>
-          <span className="block text-[11px] font-medium text-muted">Doctor CRM</span>
+          <span className="block text-[11px] font-medium text-muted">CRM</span>
         </span>
       </Link>
 
@@ -96,7 +99,7 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
       <div className="mt-8 rounded-xl border border-dashed border-line-strong bg-wash/60 p-3.5">
         <p className="text-[12px] font-semibold text-ink">Demo workspace</p>
         <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">
-          Sample clinic data is stored locally in SQLite.
+          Sample clinic data is stored in SQLite.
         </p>
         <button
           type="button"

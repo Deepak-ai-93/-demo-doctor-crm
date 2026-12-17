@@ -36,13 +36,17 @@ Turso/libSQL in production on Vercel), seeded with realistic Indian demo data.
   `POST /api/demo/reset` wipes and reseeds with explicit ids. Live site:
   `https://demo-doctor-crm.vercel.app`.
 - **UI:** Pages are client components under `src/app/` (`page.tsx`, `leads/`,
-  `patients/`, `patients/[id]/`, `follow-ups/`, `tasks/`). Shared primitives in
+  `patients/`, `patients/[id]/`, `follow-ups/`, `tasks/`, `reports/`). The
+  Reports page uses hand-built animated SVG charts (no chart library) backed
+  by `GET /api/reports` (`getReportsData` in `src/lib/repo.ts`). Shared primitives in
   `src/components/ui.tsx`, toasts in `src/components/toast.tsx`, shell in
   `src/components/app-shell.tsx`, patient form in
   `src/components/patient-form-modal.tsx`. Client fetch helpers in `src/lib/api.ts`.
 - **Fonts / brand:** Fraunces (display) + Plus Jakarta Sans (body) via
-  `next/font/google`. Clinic brand is "Sanjeevani Doctor CRM", primary user
-  Dr. Anjali Deshmukh.
+  `next/font/google`. Brand is "Topclues CRM"; primary user Dr. Anjali Deshmukh.
+  Leads/patients carry `whatsapp` and `department`; lead sources include
+  Website, Meta Lead Ads, Google Ads, WhatsApp, Instagram, Referral, Camp,
+  Walk-in.
 - **Scripts:** `npm run dev` (Next dev server, port 3000), `npm run build`,
   `npm run start`, `npm run typecheck`. No Docker, no ORM. Deploy with
   `vercel deploy --prod --yes` (project `demo-doctor-crm` is linked).

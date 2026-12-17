@@ -9,6 +9,7 @@ import {
   Eye,
   FileUp,
   ListChecks,
+  MessageCircle,
   Pencil,
   Phone,
   Plus,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { apiGet, apiSend } from "@/lib/api";
 import {
+  DEPARTMENTS,
   LEAD_SOURCES,
   LEAD_STATUSES,
   LEAD_STATUS_LABELS,
@@ -124,7 +126,8 @@ export default function LeadsPage() {
       if (statusFilter !== "all" && l.status !== statusFilter) return false;
       if (sourceFilter !== "all" && l.source !== sourceFilter) return false;
       if (q) {
-        const hay = `${l.name} ${l.phone} ${l.email ?? ""} ${l.source} ${l.notes ?? ""}`.toLowerCase();
+        const hay =
+          `${l.name} ${l.phone} ${l.whatsapp ?? ""} ${l.email ?? ""} ${l.department ?? ""} ${l.source} ${l.notes ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -217,7 +220,7 @@ export default function LeadsPage() {
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder="Search by name, phone, email or notes"
+            placeholder="Search by name, phone, department or notes"
             className="sm:max-w-sm"
           />
           <Select
@@ -294,7 +297,8 @@ export default function LeadsPage() {
                 <thead>
                   <tr className="border-b border-line bg-wash/60 text-[11.5px] font-semibold text-muted">
                     <th className="px-5 py-3">Lead</th>
-                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3">Phone / WhatsApp</th>
+                    <th className="px-4 py-3">Department</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Source</th>
                     <th className="px-4 py-3">Added</th>
@@ -323,7 +327,23 @@ export default function LeadsPage() {
                           </div>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-[12.5px] tabular-nums text-muted">
-                          {lead.phone}
+                          <p className="flex items-center gap-1.5">
+                            <Phone className="h-3 w-3 text-faint" /> {lead.phone}
+                          </p>
+                          {lead.whatsapp ? (
+                            <p className="mt-0.5 flex items-center gap-1.5 text-[11.5px]">
+                              <MessageCircle className="h-3 w-3 text-primary" /> {lead.whatsapp}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3">
+                          {lead.department ? (
+                            <span className="whitespace-nowrap rounded-md border border-primary/20 bg-primary-soft/60 px-2 py-0.5 text-[11.5px] font-medium text-primary-deep">
+                              {lead.department}
+                            </span>
+                          ) : (
+                            <span className="text-[12px] text-faint">—</span>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <select
@@ -410,6 +430,16 @@ export default function LeadsPage() {
                     <p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted">
                       <Phone className="h-3 w-3" /> {lead.phone}
                     </p>
+                    {lead.whatsapp ? (
+                      <p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted">
+                        <MessageCircle className="h-3 w-3 text-primary" /> {lead.whatsapp}
+                      </p>
+                    ) : null}
+                    {lead.department ? (
+                      <span className="mt-1.5 inline-block rounded-md border border-primary/20 bg-primary-soft/60 px-1.5 py-0.5 text-[10.5px] font-semibold text-primary-deep">
+                        {lead.department}
+                      </span>
+                    ) : null}
                   </div>
                   <StatusPill tone={LEAD_TONE[lead.status]}>
                     {LEAD_STATUS_LABELS[lead.status]}
@@ -420,7 +450,7 @@ export default function LeadsPage() {
                 ) : null}
                 <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
                   <span className="text-[11.5px] text-faint">
-                    {lead.source} Â· {formatDate(lead.created_at)}
+                    {lead.source} · {formatDate(lead.created_at)}
                   </span>
                   <div className="flex items-center gap-1">
                     <IconButton icon={Eye} label="View lead" onClick={() => setDetailLead(lead)} />
@@ -540,7 +570,9 @@ function LeadFormModal({
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
+  const [department, setDepartment] = useState("");
   const [source, setSource] = useState("Website");
   const [status, setStatus] = useState<LeadStatus>("new");
   const [notes, setNotes] = useState("");
@@ -551,7 +583,9 @@ function LeadFormModal({
     if (!open) return;
     setName(lead?.name ?? "");
     setPhone(lead?.phone ?? "");
+    setWhatsapp(lead?.whatsapp ?? "");
     setEmail(lead?.email ?? "");
+    setDepartment(lead?.department ?? "");
     setSource(lead?.source ?? "Website");
     setStatus(lead?.status ?? "new");
     setNotes(lead?.notes ?? "");
@@ -569,7 +603,16 @@ function LeadFormModal({
 
     setSaving(true);
     try {
-      const payload = { name, phone, email, source, status, notes };
+      const payload = {
+        name,
+        phone,
+        whatsapp: whatsapp || null,
+        email,
+        department: department || null,
+        source,
+        status,
+        notes,
+      };
       const saved = lead
         ? await apiSend<Lead>(`/api/leads/${lead.id}`, "PATCH", payload)
         : await apiSend<Lead>("/api/leads", "POST", payload);
@@ -618,6 +661,14 @@ function LeadFormModal({
             inputMode="tel"
           />
         </Field>
+        <Field label="WhatsApp number">
+          <Input
+            value={whatsapp}
+            onChange={(e) => setWhatsapp(e.target.value)}
+            placeholder="Same as phone if blank"
+            inputMode="tel"
+          />
+        </Field>
         <Field label="Email">
           <Input
             type="email"
@@ -625,6 +676,16 @@ function LeadFormModal({
             onChange={(e) => setEmail(e.target.value)}
             placeholder="name@example.com"
           />
+        </Field>
+        <Field label="Department">
+          <Select value={department} onChange={(e) => setDepartment(e.target.value)}>
+            <option value="">Not assigned</option>
+            {DEPARTMENTS.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="Source">
           <Select value={source} onChange={(e) => setSource(e.target.value)}>
@@ -760,7 +821,7 @@ function LeadDetailModal({
       open={true}
       onClose={onClose}
       title={lead.name}
-      description={`${lead.source} lead Â· added ${formatDate(lead.created_at)}`}
+      description={`${lead.source} lead · added ${formatDate(lead.created_at)}`}
       size="lg"
       footer={
         <>
@@ -788,10 +849,20 @@ function LeadDetailModal({
           <span className="rounded-md border border-line bg-wash/70 px-2 py-0.5 text-[11.5px] font-medium text-muted">
             {lead.source}
           </span>
+          {lead.department ? (
+            <span className="rounded-md border border-primary/20 bg-primary-soft/60 px-2 py-0.5 text-[11.5px] font-medium text-primary-deep">
+              {lead.department}
+            </span>
+          ) : null}
           <span className="inline-flex items-center gap-1 text-[12px] text-muted">
             <Phone className="h-3.5 w-3.5" /> {lead.phone}
           </span>
-          {lead.email ? <span className="text-[12px] text-muted">Â· {lead.email}</span> : null}
+          {lead.whatsapp ? (
+            <span className="inline-flex items-center gap-1 text-[12px] text-muted">
+              <MessageCircle className="h-3.5 w-3.5 text-primary" /> WhatsApp {lead.whatsapp}
+            </span>
+          ) : null}
+          {lead.email ? <span className="text-[12px] text-muted">· {lead.email}</span> : null}
         </div>
 
         {lead.notes ? (
@@ -818,7 +889,7 @@ function LeadDetailModal({
                     <p className="truncate text-[12.5px] font-semibold text-ink">{f.title}</p>
                     <p className={cn("text-[11.5px]", f.is_overdue ? "font-medium text-danger" : "text-muted")}>
                       {dueRelativeLabel(f.due_at, f.is_overdue)}
-                      {f.assignee_name ? ` Â· ${f.assignee_name}` : ""}
+                      {f.assignee_name ? ` · ${f.assignee_name}` : ""}
                     </p>
                   </div>
                   <StatusPill tone={FOLLOWUP_TONE[f.status]}>{f.status}</StatusPill>
@@ -883,7 +954,7 @@ function LeadDetailModal({
                     <p className="truncate text-[12.5px] font-semibold text-ink">{t.title}</p>
                     <p className="text-[11.5px] text-muted">
                       {t.assignee_name ?? "Unassigned"}
-                      {t.due_at ? ` Â· ${dueRelativeLabel(t.due_at, t.is_overdue)}` : ""}
+                      {t.due_at ? ` · ${dueRelativeLabel(t.due_at, t.is_overdue)}` : ""}
                     </p>
                   </div>
                   <StatusPill tone={PRIORITY_TONE[t.priority]}>{t.priority}</StatusPill>
@@ -1025,7 +1096,7 @@ function ImportModal({
                 <p className="mb-1.5 text-[12px] font-semibold text-warn">Rows that need attention</p>
                 <ul className="space-y-1 text-[12px] text-muted">
                   {result.errors.map((err, i) => (
-                    <li key={i}>â€¢ {err}</li>
+                    <li key={i}>• {err}</li>
                   ))}
                 </ul>
               </div>
@@ -1060,7 +1131,7 @@ function ImportModal({
                 {fileName ? fileName : "Drop your CSV here"}
               </p>
               <p className="mt-0.5 text-[12px] text-muted">
-                Columns: name, phone, email, source, status, notes
+                Columns: name, phone, whatsapp, email, department, source, status, notes
               </p>
               <input
                 ref={inputRef}
@@ -1126,7 +1197,7 @@ function ImportModal({
                       <tr key={ri} className="border-t border-line">
                         {preview.header.map((_, ci) => (
                           <td key={ci} className="whitespace-nowrap px-3 py-1.5 text-muted">
-                            {row[ci] || "â€”"}
+                            {row[ci] || "—"}
                           </td>
                         ))}
                       </tr>

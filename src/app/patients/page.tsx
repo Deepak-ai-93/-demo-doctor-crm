@@ -7,6 +7,7 @@ import {
   CalendarClock,
   Eye,
   ListChecks,
+  MessageCircle,
   Pencil,
   Phone,
   Plus,
@@ -75,7 +76,7 @@ export default function PatientsPage() {
     const q = search.trim().toLowerCase();
     if (!q) return patients;
     return patients.filter((p) =>
-      `${p.name} ${p.phone} ${p.email ?? ""} ${p.primary_doctor_name ?? ""} ${p.address ?? ""}`
+      `${p.name} ${p.phone} ${p.whatsapp ?? ""} ${p.email ?? ""} ${p.department ?? ""} ${p.primary_doctor_name ?? ""} ${p.address ?? ""}`
         .toLowerCase()
         .includes(q)
     );
@@ -118,7 +119,7 @@ export default function PatientsPage() {
         <SearchInput
           value={search}
           onChange={setSearch}
-          placeholder="Search patients by name, phone or doctor"
+          placeholder="Search patients by name, phone, department or doctor"
           className="sm:max-w-sm"
         />
         {!loading ? (
@@ -173,7 +174,8 @@ export default function PatientsPage() {
                 <thead>
                   <tr className="border-b border-line bg-wash/60 text-[11.5px] font-semibold text-muted">
                     <th className="px-5 py-3">Patient</th>
-                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3">Phone / WhatsApp</th>
+                    <th className="px-4 py-3">Department</th>
                     <th className="px-4 py-3">Profile</th>
                     <th className="px-4 py-3">Primary doctor</th>
                     <th className="px-4 py-3">Open items</th>
@@ -203,7 +205,23 @@ export default function PatientsPage() {
                           </div>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-[12.5px] tabular-nums text-muted">
-                          {p.phone}
+                          <p className="flex items-center gap-1.5">
+                            <Phone className="h-3 w-3 text-faint" /> {p.phone}
+                          </p>
+                          {p.whatsapp ? (
+                            <p className="mt-0.5 flex items-center gap-1.5 text-[11.5px]">
+                              <MessageCircle className="h-3 w-3 text-primary" /> {p.whatsapp}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3">
+                          {p.department ? (
+                            <span className="whitespace-nowrap rounded-md border border-primary/20 bg-primary-soft/60 px-2 py-0.5 text-[11.5px] font-medium text-primary-deep">
+                              {p.department}
+                            </span>
+                          ) : (
+                            <span className="text-[12px] text-faint">—</span>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-[12px] text-muted">
                           {[p.gender, age !== null ? `${age} yrs` : null].filter(Boolean).join(" · ") || "—"}
@@ -284,6 +302,16 @@ export default function PatientsPage() {
                       <p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted">
                         <Phone className="h-3 w-3" /> {p.phone}
                       </p>
+                      {p.whatsapp ? (
+                        <p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted">
+                          <MessageCircle className="h-3 w-3 text-primary" /> {p.whatsapp}
+                        </p>
+                      ) : null}
+                      {p.department ? (
+                        <span className="mt-1.5 inline-block rounded-md border border-primary/20 bg-primary-soft/60 px-1.5 py-0.5 text-[10.5px] font-semibold text-primary-deep">
+                          {p.department}
+                        </span>
+                      ) : null}
                     </div>
                     {p.blood_group ? (
                       <span className="rounded-md border border-line bg-wash/70 px-1.5 py-0.5 text-[10.5px] font-semibold text-muted">

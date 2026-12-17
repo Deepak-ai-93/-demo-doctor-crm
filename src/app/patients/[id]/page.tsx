@@ -12,6 +12,7 @@ import {
   ListChecks,
   Mail,
   MapPin,
+  MessageCircle,
   Pencil,
   Phone,
   Plus,
@@ -89,7 +90,7 @@ function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4 border-b border-line py-2.5 last:border-b-0">
       <span className="shrink-0 text-[12px] text-muted">{label}</span>
-      <span className="text-right text-[12.5px] font-medium text-ink">{value || "â€”"}</span>
+      <span className="text-right text-[12.5px] font-medium text-ink">{value || "—"}</span>
     </div>
   );
 }
@@ -339,6 +340,11 @@ export default function PatientDetailPage() {
               <span className="inline-flex items-center gap-1">
                 <Phone className="h-3.5 w-3.5" /> {p.phone}
               </span>
+              {p.whatsapp ? (
+                <span className="inline-flex items-center gap-1">
+                  <MessageCircle className="h-3.5 w-3.5 text-primary" /> WhatsApp {p.whatsapp}
+                </span>
+              ) : null}
               {p.email ? (
                 <span className="inline-flex items-center gap-1">
                   <Mail className="h-3.5 w-3.5" /> {p.email}
@@ -346,6 +352,7 @@ export default function PatientDetailPage() {
               ) : null}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {p.department ? <StatusPill tone="teal">{p.department}</StatusPill> : null}
               {p.gender ? <StatusPill tone="neutral">{p.gender}</StatusPill> : null}
               {age !== null ? <StatusPill tone="neutral">{age} yrs</StatusPill> : null}
               {p.blood_group ? <StatusPill tone="danger">{p.blood_group}</StatusPill> : null}
@@ -407,6 +414,18 @@ export default function PatientDetailPage() {
                 }
               />
               <InfoRow
+                label="WhatsApp"
+                value={
+                  p.whatsapp ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageCircle className="h-3.5 w-3.5 text-primary" /> {p.whatsapp}
+                    </span>
+                  ) : (
+                    "—"
+                  )
+                }
+              />
+              <InfoRow
                 label="Email"
                 value={
                   p.email ? (
@@ -414,10 +433,11 @@ export default function PatientDetailPage() {
                       <Mail className="h-3.5 w-3.5 text-faint" /> {p.email}
                     </span>
                   ) : (
-                    "â€”"
+                    "—"
                   )
                 }
               />
+              <InfoRow label="Department" value={p.department ?? "—"} />
               <InfoRow
                 label="Address"
                 value={
@@ -426,7 +446,7 @@ export default function PatientDetailPage() {
                       <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-faint" /> {p.address}
                     </span>
                   ) : (
-                    "â€”"
+                    "—"
                   )
                 }
               />
@@ -436,10 +456,10 @@ export default function PatientDetailPage() {
           <Card className="p-5">
             <h2 className="mb-2 font-display text-[16px] font-semibold text-ink">Personal</h2>
             <div>
-              <InfoRow label="Date of birth" value={p.dob ? formatDate(p.dob) : "â€”"} />
-              <InfoRow label="Age" value={age !== null ? `${age} years` : "â€”"} />
-              <InfoRow label="Gender" value={p.gender ?? "â€”"} />
-              <InfoRow label="Blood group" value={p.blood_group ?? "â€”"} />
+              <InfoRow label="Date of birth" value={p.dob ? formatDate(p.dob) : "—"} />
+              <InfoRow label="Age" value={age !== null ? `${age} years` : "—"} />
+              <InfoRow label="Gender" value={p.gender ?? "—"} />
+              <InfoRow label="Blood group" value={p.blood_group ?? "—"} />
               <InfoRow label="Patient since" value={formatDate(p.created_at)} />
             </div>
           </Card>
@@ -530,7 +550,7 @@ export default function PatientDetailPage() {
                       <p className="truncate text-[13px] font-semibold text-ink">{f.title}</p>
                       <p className={cn("text-[11.5px]", f.is_overdue ? "font-medium text-danger" : "text-muted")}>
                         {dueRelativeLabel(f.due_at, f.is_overdue)}
-                        {f.assignee_name ? ` Â· ${f.assignee_name}` : ""}
+                        {f.assignee_name ? ` · ${f.assignee_name}` : ""}
                       </p>
                     </div>
                     <StatusPill tone={f.status === "pending" && f.is_overdue ? "danger" : FOLLOWUP_TONE[f.status]}>
@@ -605,7 +625,7 @@ export default function PatientDetailPage() {
             <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
               <h2 className="font-display text-[16px] font-semibold text-ink">Patient tasks</h2>
               <span className="text-[12px] text-muted">
-                {openTasks.length} open Â· {detail.tasks.length} total
+                {openTasks.length} open · {detail.tasks.length} total
               </span>
             </div>
             {detail.tasks.length === 0 ? (
@@ -633,7 +653,7 @@ export default function PatientDetailPage() {
                         )}
                         {t.due_at ? (
                           <span className={cn("text-[11.5px]", t.is_overdue ? "font-semibold text-danger" : "text-muted")}>
-                            Â· {dueRelativeLabel(t.due_at, t.is_overdue)}
+                            · {dueRelativeLabel(t.due_at, t.is_overdue)}
                           </span>
                         ) : null}
                       </div>

@@ -4,6 +4,7 @@ import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/toast";
 import { AppShell } from "@/components/app-shell";
+import { FirstVisitIntro } from "@/components/first-visit-intro";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -18,18 +19,27 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "Sanjeevani Doctor CRM",
+  title: "Topclues CRM",
   description:
-    "Light, friendly clinic CRM for leads, patients, follow-ups, and team tasks.",
+    "Topclues CRM for clinic leads, patients, follow-ups, and team tasks.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${jakarta.variable} ${fraunces.variable}`}>
+    <html lang="en" className={`${jakarta.variable} ${fraunces.variable}`} suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(!localStorage.getItem('topclues-intro-seen'))document.documentElement.classList.add('intro-pending')}catch(e){}",
+          }}
+        />
+      </head>
       <body>
         <ToastProvider>
           <AppShell>{children}</AppShell>
         </ToastProvider>
+        <FirstVisitIntro />
       </body>
     </html>
   );

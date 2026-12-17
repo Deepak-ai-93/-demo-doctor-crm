@@ -44,9 +44,9 @@ export function normalizePhone(phone: string) {
   return phone.replace(/[^\d]/g, "");
 }
 
-export const SAMPLE_CSV = `name,phone,email,source,status,notes
-Aarav Kapoor,9811122233,aarav.kapoor@example.com,Website,new,Asked about annual health checkup
-Isha Malhotra,9822233344,isha.malhotra@example.com,Referral,contacted,Referred by Pooja Joshi
-Vikrant Chauhan,9833344455,vikrant.chauhan@example.com,Camp,new,BP and sugar screening at camp
-Nandini Rao,9844455566,nandini.rao@example.com,Phone,qualified,Wants physiotherapy consultation
+export const SAMPLE_CSV = `name,phone,whatsapp,email,department,source,status,notes
+Aarav Kapoor,9811122233,9811122233,aarav.kapoor@example.com,Dental,Meta Lead Ads,new,Filled Meta lead form for dental cleaning
+Isha Malhotra,9822233344,9822233344,isha.malhotra@example.com,Dermatology,Google Ads,contacted,Asked about acne treatment
+Vikrant Chauhan,9833344455,9833344455,vikrant.chauhan@example.com,Orthopaedics,Camp,new,Knee pain after cricket match
+Nandini Rao,9844455566,9844455566,nandini.rao@example.com,Physiotherapy,WhatsApp,qualified,Wants physiotherapy consultation
 `;

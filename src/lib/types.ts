@@ -1,11 +1,44 @@
 export type LeadStatus = "new" | "contacted" | "qualified" | "converted" | "lost";
-export type LeadSource = "Walk-in" | "Website" | "Referral" | "Phone" | "Social" | "Camp";
+export type LeadSource =
+  | "Walk-in"
+  | "Website"
+  | "Referral"
+  | "Phone"
+  | "Social"
+  | "Camp"
+  | "Meta Lead Ads"
+  | "Google Ads"
+  | "WhatsApp"
+  | "Instagram";
 export type FollowUpStatus = "pending" | "done" | "cancelled";
 export type TaskStatus = "todo" | "in_progress" | "done";
 export type Priority = "low" | "medium" | "high";
 
 export const LEAD_STATUSES: LeadStatus[] = ["new", "contacted", "qualified", "converted", "lost"];
-export const LEAD_SOURCES: LeadSource[] = ["Walk-in", "Website", "Referral", "Phone", "Social", "Camp"];
+export const LEAD_SOURCES: LeadSource[] = [
+  "Walk-in",
+  "Website",
+  "Referral",
+  "Phone",
+  "Social",
+  "Camp",
+  "Meta Lead Ads",
+  "Google Ads",
+  "WhatsApp",
+  "Instagram",
+];
+
+export const DEPARTMENTS = [
+  "General Medicine",
+  "Orthopaedics",
+  "Dental",
+  "Dermatology",
+  "Pediatrics",
+  "Cardiology",
+  "Physiotherapy",
+  "ENT",
+  "Gynaecology",
+] as const;
 export const FOLLOW_UP_STATUSES: FollowUpStatus[] = ["pending", "done", "cancelled"];
 export const TASK_STATUSES: TaskStatus[] = ["todo", "in_progress", "done"];
 export const PRIORITIES: Priority[] = ["low", "medium", "high"];
@@ -38,7 +71,9 @@ export interface Lead {
   id: number;
   name: string;
   phone: string;
+  whatsapp: string | null;
   email: string | null;
+  department: string | null;
   source: string;
   status: LeadStatus;
   notes: string | null;
@@ -51,7 +86,9 @@ export interface Patient {
   id: number;
   name: string;
   phone: string;
+  whatsapp: string | null;
   email: string | null;
+  department: string | null;
   dob: string | null;
   gender: string | null;
   address: string | null;
@@ -136,4 +173,12 @@ export interface ImportResult {
   imported: number;
   skipped: number;
   errors: string[];
+}
+
+export interface ReportsData {
+  leads: Lead[];
+  patients: Patient[];
+  follow_ups: FollowUp[];
+  tasks: Task[];
+  staff: Staff[];
 }
